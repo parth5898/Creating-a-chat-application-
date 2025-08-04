@@ -2,7 +2,7 @@ from kafka import KafkaConsumer # type: ignore
 import json
 import time
 from config import KAFKA_CONFIG
-from app.models.db_model import insert_message
+from app.models.db_model import insert_message, insert_chatroom_message
 
 print("Starting Kafka consumer...")
 print(f"Connecting to Kafka at: {KAFKA_CONFIG['bootstrap_servers']}")
@@ -43,14 +43,35 @@ try:
         try:
             data = message.value
             print(f"Received message: {data}")
-            insert_message(data['sender'], data['receiver'], data['message'])
-            print(f"✅ Stored in DB: {data}")
+            
+            # Check if this is a direct message or chatroom message
+            if 'chatroom' in data:
+                # This is a chatroom message - NO last seen tracking
+                chatroom_name = data['chatroom']
+                sender = data['sender']
+                message_text = data['message']
+                insert_chatroom_message(chatroom_name, sender, message_text)
+                print(f"✅ Stored chatroom message in DB: {sender} in {chatroom_name}")
+            elif 'sender' in data and 'receiver' in data:
+                # This is a direct message - WITH last seen tracking
+                sender = data['sender']
+                receiver = data['receiver']
+                message_text = data['message']
+                insert_message(sender, receiver, message_text)
+                print(f"✅ Stored direct message in DB: {sender} -> {receiver}")
+            else:
+                print(f"❌ Unknown message format: {data}")
+                
         except Exception as e:
             print(f"Error processing message: {e}")
+            import traceback
+            traceback.print_exc()
 except KeyboardInterrupt:
     print("Consumer stopped by user")
 except Exception as e:
     print(f"Error in consumer: {e}")
+    import traceback
+    traceback.print_exc()
 finally:
     consumer.close()
     print("Consumer closed")
